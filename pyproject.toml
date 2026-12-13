@@ -36,6 +36,10 @@ dev = [
     "types-PyYAML==6.0.12.20261206",
 ]
 
+[project.scripts]
+fow = "fow_platform.cli:app"
+fow-mcp = "fow_platform.mcp.server:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/fow_platform"]
 
