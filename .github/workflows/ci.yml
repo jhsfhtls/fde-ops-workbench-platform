@@ -107,11 +107,11 @@ jobs:
               conn.commit()
           print("PostgreSQL 16 FORCE RLS smoke verification PASSED.")
           PY
-      - name: Run adversarial cross-tenant RLS and Redis writeback tests
+      - name: Run unit + adversarial RLS and Redis writeback tests (>= 90% coverage)
         env:
           FOW_TEST_APP_DATABASE_URL: postgresql+asyncpg://fow_app_user:fow_app_ci_only_password@127.0.0.1:5432/fow_test
           FOW_TEST_REDIS_URL: redis://127.0.0.1:6379/0
-        run: pytest tests/adversarial -v
+        run: pytest tests/unit tests/adversarial --cov=fow_platform --cov-report=term-missing --cov-fail-under=90 -v
 
   web-e2e-a11y:
     runs-on: ubuntu-latest
