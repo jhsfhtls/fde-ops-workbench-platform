@@ -15,6 +15,7 @@ htmlcov/
 
 # Node / Next.js
 node_modules/
+web/package-lock.json
 web/.next/
 web/out/
 web/playwright-report/

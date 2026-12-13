@@ -112,3 +112,21 @@ jobs:
           FOW_TEST_APP_DATABASE_URL: postgresql+asyncpg://fow_app_user:fow_app_ci_only_password@127.0.0.1:5432/fow_test
           FOW_TEST_REDIS_URL: redis://127.0.0.1:6379/0
         run: pytest tests/adversarial -v
+
+  web-e2e-a11y:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install web dependencies
+        run: npm --prefix web install
+      - name: TypeScript typecheck
+        run: npm --prefix web run typecheck
+      - name: Next.js production build
+        run: npm --prefix web run build
+      - name: Install Playwright Chromium
+        run: npx --prefix web playwright install --with-deps chromium
+      - name: Run Playwright E2E and WCAG 2.2 AA tests
+        run: npm --prefix web run test:e2e
