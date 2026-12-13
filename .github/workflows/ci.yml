@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  lint-type-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      - name: Ruff lint
+        run: ruff check .
+      - name: Mypy strict check
+        run: mypy src migrations tests
+      - name: Expand-Migrate-Contract migration gate
+        run: python migrations/lint_expand_contract.py migrations/versions
+      - name: Unit tests
+        run: pytest tests/unit -v
+
+  postgres-rls-smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_only_password
+          POSTGRES_DB: fow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      - name: Run Alembic migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:postgres_ci_only_password@127.0.0.1:5432/fow_test
+        run: alembic upgrade head
+      - name: Verify FORCE RLS and non-superuser role
+        env:
+          DATABASE_URL: postgresql://postgres:postgres_ci_only_password@127.0.0.1:5432/fow_test
+        run: |
+          python - << 'PY'
+          import os
+          import psycopg
+
+          tables = ("operational_cases", "proposed_actions", "writeback_outbox", "audit_events")
+          with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+              with conn.cursor() as cur:
+                  cur.execute(
+                      "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'fow_app_user';"
+                  )
+                  role_row = cur.fetchone()
+                  assert role_row == (False, False), f"Unexpected role flags: {role_row}"
+
+                  cur.execute(
+                      """
+                      SELECT relname, relrowsecurity, relforcerowsecurity
+                      FROM pg_class
+                      WHERE relname = ANY(%s)
+                      ORDER BY relname;
+                      """,
+                      (list(tables),),
+                  )
+                  rls_rows = cur.fetchall()
+                  assert len(rls_rows) == 4, f"Missing tables: {rls_rows}"
+                  for name, rls_on, rls_force in rls_rows:
+                      assert rls_on and rls_force, f"RLS not forced on {name}: {(rls_on, rls_force)}"
+
+                  cur.execute(
+                      """
+                      SELECT tablename, policyname, permissive
+                      FROM pg_policies
+                      WHERE tablename = ANY(%s)
+                      ORDER BY tablename, policyname;
+                      """,
+                      (list(tables),),
+                  )
+                  policies = cur.fetchall()
+                  assert len(policies) == 8, f"Expected 8 policies (permissive + restrictive), got {policies}"
+          print("PostgreSQL 16 FORCE RLS smoke verification PASSED.")
+          PY

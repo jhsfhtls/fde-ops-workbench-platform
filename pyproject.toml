@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fde-ops-workbench-platform"
+version = "0.1.0"
+description = "Open-Core multi-tenant operational workbench with PostgreSQL FORCE RLS, OIDC/RBAC dual-control, transactional writeback outbox, and OTel observability."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = [
+    "alembic==1.20.1",
+    "asyncpg==0.32.0",
+    "fastapi==0.168.0",
+    "psycopg[binary]==3.3.10",
+    "pydantic==2.14.4",
+    "PyYAML==6.0.4",
+    "SQLAlchemy==2.1.10",
+    "typer==0.29.3",
+    "uvicorn==0.56.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx==0.29.0",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.7",
+    "types-PyYAML==6.0.12.20261206",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fow_platform"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+warn_unreachable = true
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-q"
