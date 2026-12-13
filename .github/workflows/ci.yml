@@ -130,3 +130,23 @@ jobs:
         run: npx --prefix web playwright install --with-deps chromium
       - name: Run Playwright E2E and WCAG 2.2 AA tests
         run: npm --prefix web run test:e2e
+
+  iac-otel-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Validate Docker Compose config
+        run: docker compose config -q
+      - name: Lint and render Helm chart
+        run: |
+          helm lint deploy/helm/fde-workbench
+          helm template fde-workbench deploy/helm/fde-workbench > /dev/null
+      - name: Validate Terraform VPC module offline
+        run: |
+          terraform fmt -check -recursive deploy/terraform
+          terraform -chdir=deploy/terraform init -backend=false
+          terraform -chdir=deploy/terraform validate

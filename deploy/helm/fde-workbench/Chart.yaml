@@ -1,0 +1,6 @@
+apiVersion: v2
+name: fde-workbench
+description: Enterprise multi-tenant FDE Ops Workbench (Next.js 15 + FastAPI + Redis Worker)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

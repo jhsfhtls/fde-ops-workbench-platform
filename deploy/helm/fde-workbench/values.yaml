@@ -1,0 +1,32 @@
+image:
+  api: ghcr.io/jhsfhtls/fde-ops-workbench-api:0.1.0
+  worker: ghcr.io/jhsfhtls/fde-ops-workbench-worker:0.1.0
+  web: ghcr.io/jhsfhtls/fde-ops-workbench-web:0.1.0
+  pullPolicy: IfNotPresent
+
+replicaCount:
+  api: 2
+  worker: 2
+  web: 2
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 75
+
+pdb:
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+
+externalSecretName: fow-runtime-secrets
