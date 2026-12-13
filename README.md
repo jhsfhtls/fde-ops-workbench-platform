@@ -27,6 +27,10 @@ flowchart TD
 ## Quickstart & Verification
 
 ```bash
+# 1-command bootstrap (Windows / Linux & macOS)
+powershell -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
+./scripts/bootstrap.sh
+
 # Python quality, static typing, zero-downtime migration linter & tests
 ruff check .
 mypy src migrations tests
