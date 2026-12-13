@@ -3,15 +3,65 @@
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC
-from typing import Annotated
+from decimal import Decimal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
+from fow_platform.actions.engine import (
+    ActionConflictError,
+    ActionEngine,
+    ActionRecord,
+    ActionStateError,
+    DualControlViolationError,
+    UnknownActionTypeError,
+)
 from fow_platform.db.session import CaseRepository
 from fow_platform.shield.oidc import AuthError, OidcVerifier, Principal
 from fow_platform.shield.rbac import AuthorizationError, RbacGuard, emit_security_event
+
+
+class ProposeActionRequest(BaseModel):
+    """Payload to propose a new operational action."""
+
+    case_id: UUID
+    action_type: str
+    financial_impact: Decimal
+    currency: str = Field(default="BRL", min_length=3, max_length=3)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class ApproveActionRequest(BaseModel):
+    """Payload to approve an action with optimistic lock version."""
+
+    expected_version: int = Field(ge=1)
+
+
+class RejectActionRequest(BaseModel):
+    """Payload to reject an action with reason and optimistic lock version."""
+
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=1)
+
+
+def _serialize_action(a: ActionRecord) -> dict[str, object]:
+    return {
+        "id": str(a.id),
+        "tenant_id": str(a.tenant_id),
+        "case_id": str(a.case_id),
+        "action_type": a.action_type,
+        "status": a.status,
+        "financial_impact": str(a.financial_impact),
+        "currency": a.currency,
+        "creator_sub": a.creator_sub,
+        "first_approver_sub": a.first_approver_sub,
+        "second_approver_sub": a.second_approver_sub,
+        "requires_dual_control": a.requires_dual_control,
+        "version": a.version,
+    }
 
 
 def _build_traceparent(incoming: str | None) -> str:
@@ -24,6 +74,7 @@ def create_app(
     oidc_verifier: OidcVerifier,
     rbac_guard: RbacGuard,
     case_repo: CaseRepository,
+    action_engine: ActionEngine | None = None,
 ) -> FastAPI:
     """Create configured FastAPI application."""
     app = FastAPI(title="FDE Ops Workbench Control Plane", version="0.1.0")
@@ -48,6 +99,19 @@ def create_app(
     @app.exception_handler(AuthorizationError)
     async def authz_error_handler(_: Request, exc: AuthorizationError) -> JSONResponse:
         return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+    @app.exception_handler(DualControlViolationError)
+    async def dual_control_handler(_: Request, exc: DualControlViolationError) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+    @app.exception_handler(UnknownActionTypeError)
+    async def unknown_action_handler(_: Request, exc: UnknownActionTypeError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.exception_handler(ActionConflictError)
+    @app.exception_handler(ActionStateError)
+    async def action_conflict_handler(_: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     def get_current_principal(
         authorization: Annotated[str | None, Header()] = None,
@@ -130,5 +194,46 @@ def create_app(
                 for c in cases
             ]
         }
+
+    if action_engine is not None:
+        engine = action_engine
+
+        @app.post("/api/v1/actions", status_code=201)
+        async def propose_action(
+            body: ProposeActionRequest,
+            principal: Annotated[Principal, Depends(require_permission("actions:propose"))],
+        ) -> dict[str, object]:
+            action = await engine.propose_action(principal, **body.model_dump())
+            return {"action": _serialize_action(action)}
+
+        @app.post("/api/v1/actions/{action_id}/approve")
+        async def approve_action(
+            action_id: UUID,
+            body: ApproveActionRequest,
+            principal: Annotated[Principal, Depends(get_current_principal)],
+        ) -> dict[str, object]:
+            action, outbox = await engine.approve_action(
+                principal, action_id=action_id, expected_version=body.expected_version
+            )
+            return {
+                "action": _serialize_action(action),
+                "outbox_id": str(outbox.id) if outbox else None,
+            }
+
+        @app.post("/api/v1/actions/{action_id}/reject")
+        async def reject_action(
+            action_id: UUID,
+            body: RejectActionRequest,
+            principal: Annotated[Principal, Depends(require_permission("actions:reject"))],
+        ) -> dict[str, object]:
+            action = await engine.reject_action(principal, action_id=action_id, **body.model_dump())
+            return {"action": _serialize_action(action)}
+
+        @app.get("/api/v1/audit/verify")
+        async def verify_audit(
+            principal: Annotated[Principal, Depends(require_permission("audit:verify"))],
+        ) -> dict[str, object]:
+            valid, detail = await engine.verify_tenant_audit_chain(principal)
+            return {"valid": valid, "detail": detail}
 
     return app
