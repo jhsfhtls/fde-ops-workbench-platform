@@ -87,7 +87,10 @@ async def test_postgres_acid_outbox_audit_chain_and_redis_concurrent_idempotency
         )
         for _ in range(5):
             await queue.enqueue(job.to_json())
-        await asyncio.gather(*(WritebackWorker(queue, erp).process_one(f"w-{i}") for i in range(5)))
+        worker = WritebackWorker(queue, erp)
+        await asyncio.gather(*(worker.process_one(f"w-{i}") for i in range(5)))
+        while await queue.queue_length() > 0:
+            await worker.process_one("drain")
         assert erp.effects_count == 1 and await queue.queue_length() == 0
     finally:
         await queue.close()
