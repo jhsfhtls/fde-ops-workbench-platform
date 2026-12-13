@@ -1,0 +1,20 @@
+version: "1.0"
+action_types:
+  APPROVE_FISCAL_CORRECTION:
+    target_system: mock-erp
+    dual_control_threshold: "10000.0000"
+    standard_permission: actions:approve_standard
+    high_value_permission: actions:approve_high_value
+    description: Approve NF-e fiscal correction and write back adjustment to ERP.
+  CONFIRM_ENTITY_GOLDEN_MERGE:
+    target_system: mock-erp
+    dual_control_threshold: "10000.0000"
+    standard_permission: actions:approve_standard
+    high_value_permission: actions:approve_high_value
+    description: Confirm MDM golden entity merge cluster and update CRM/ERP master record.
+  ESCALATE_SLA_BREACH:
+    target_system: mock-erp
+    dual_control_threshold: "10000.0000"
+    standard_permission: actions:approve_standard
+    high_value_permission: actions:approve_high_value
+    description: Escalate operational SLA breach and dispatch priority override to ERP.

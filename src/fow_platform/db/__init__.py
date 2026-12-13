@@ -1,5 +1,11 @@
 """Database models and tenant-scoped RLS session management."""
 
+from fow_platform.db.audit import (
+    GENESIS_HASH,
+    AuditRecord,
+    compute_event_hash,
+    verify_audit_chain,
+)
 from fow_platform.db.models import (
     AuditEvent,
     Base,
@@ -19,7 +25,9 @@ from fow_platform.db.session import (
 )
 
 __all__ = [
+    "GENESIS_HASH",
     "AuditEvent",
+    "AuditRecord",
     "Base",
     "CaseRepository",
     "CaseSummary",
@@ -31,5 +39,7 @@ __all__ = [
     "ProposedAction",
     "SuperuserConnectionError",
     "WritebackOutbox",
+    "compute_event_hash",
     "validate_tenant_id",
+    "verify_audit_chain",
 ]
