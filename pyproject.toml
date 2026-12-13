@@ -12,18 +12,21 @@ license = { file = "LICENSE" }
 dependencies = [
     "alembic==1.20.1",
     "asyncpg==0.32.0",
+    "cryptography==51.0.1",
     "fastapi==0.168.0",
+    "greenlet==3.5.6",
+    "httpx==0.29.0",
     "psycopg[binary]==3.3.10",
     "pydantic==2.14.4",
+    "PyJWT==2.15.1",
     "PyYAML==6.0.4",
-    "SQLAlchemy==2.1.10",
+    "SQLAlchemy[asyncio]==2.1.10",
     "typer==0.29.3",
     "uvicorn==0.56.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "httpx==0.29.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -57,3 +60,5 @@ explicit_package_bases = true
 pythonpath = ["src", "."]
 testpaths = ["tests"]
 addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["integration: tests requiring live PostgreSQL 16 container"]
