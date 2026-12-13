@@ -94,5 +94,11 @@ jobs:
                   )
                   policies = cur.fetchall()
                   assert len(policies) == 8, f"Expected 8 policies (permissive + restrictive), got {policies}"
+                  cur.execute("ALTER ROLE fow_app_user WITH PASSWORD 'fow_app_ci_only_password';")
+              conn.commit()
           print("PostgreSQL 16 FORCE RLS smoke verification PASSED.")
           PY
+      - name: Run adversarial cross-tenant RLS isolation tests
+        env:
+          FOW_TEST_APP_DATABASE_URL: postgresql+asyncpg://fow_app_user:fow_app_ci_only_password@127.0.0.1:5432/fow_test
+        run: pytest tests/adversarial -v

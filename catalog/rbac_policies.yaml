@@ -1,0 +1,28 @@
+version: "1.0"
+roles:
+  viewer:
+    - cases:read
+    - audit:read
+  operator:
+    - cases:read
+    - cases:claim
+    - actions:propose
+    - audit:read
+  approver:
+    - cases:read
+    - actions:approve_standard
+    - actions:approve_high_value
+    - actions:reject
+    - audit:read
+    - audit:verify
+  tenant_admin:
+    - cases:read
+    - cases:claim
+    - actions:propose
+    - actions:approve_standard
+    - actions:approve_high_value
+    - actions:reject
+    - audit:read
+    - audit:verify
+    - dlq:replay
+    - tenant:manage
