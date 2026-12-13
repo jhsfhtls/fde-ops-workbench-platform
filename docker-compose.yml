@@ -1,0 +1,110 @@
+# NOTICE: Ephemeral local-demo stack ONLY. All passwords/tokens below are
+# non-secret local-demo placeholders and MUST NOT be used in production.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local_demo_postgres_only
+      POSTGRES_DB: fow_workbench
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mock-oidc:
+    image: python:3.12-slim
+    command: ["python", "-m", "http.server", "8088"]
+    ports:
+      - "127.0.0.1:8088:8088"
+
+  mock-erp:
+    image: python:3.12-slim
+    command: ["python", "-m", "http.server", "8090"]
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.api
+    environment:
+      APP_ENV: local_demo
+      DATABASE_URL: postgresql+asyncpg://postgres:local_demo_postgres_only@postgres:5432/fow_workbench
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    ports:
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.worker
+    environment:
+      APP_ENV: local_demo
+      REDIS_URL: redis://redis:6379/0
+      ERP_BASE_URL: http://mock-erp:8090
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.web
+    environment:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8100
+      NEXT_PUBLIC_APP_ENV: local_demo
+    ports:
+      - "127.0.0.1:3100:3100"
+    depends_on:
+      - api
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./deploy/docker/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:8889:8889"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./deploy/docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - otel-collector
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local_demo_grafana_only
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus

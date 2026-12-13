@@ -1,6 +1,5 @@
 """FastAPI control plane with OIDC/RBAC guards, OWASP headers, and RLS case reads."""
 
-import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC
 from decimal import Decimal
@@ -8,7 +7,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from fow_platform.actions.engine import (
@@ -20,6 +19,7 @@ from fow_platform.actions.engine import (
     UnknownActionTypeError,
 )
 from fow_platform.db.session import CaseRepository
+from fow_platform.observability import LowCardinalityMetricsRegistry, TraceContext
 from fow_platform.shield.oidc import AuthError, OidcVerifier, Principal
 from fow_platform.shield.rbac import AuthorizationError, RbacGuard, emit_security_event
 
@@ -64,32 +64,33 @@ def _serialize_action(a: ActionRecord) -> dict[str, object]:
     }
 
 
-def _build_traceparent(incoming: str | None) -> str:
-    if incoming and len(incoming.split("-")) == 4:
-        return incoming
-    return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
-
-
 def create_app(
     oidc_verifier: OidcVerifier,
     rbac_guard: RbacGuard,
     case_repo: CaseRepository,
     action_engine: ActionEngine | None = None,
+    metrics_registry: LowCardinalityMetricsRegistry | None = None,
 ) -> FastAPI:
     """Create configured FastAPI application."""
     app = FastAPI(title="FDE Ops Workbench Control Plane", version="0.1.0")
+    metrics = metrics_registry or LowCardinalityMetricsRegistry()
 
     @app.middleware("http")
     async def security_headers_middleware(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        trace = TraceContext.parse_or_create(request.headers.get("traceparent"))
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "default-src 'self'"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
-        response.headers["traceparent"] = _build_traceparent(request.headers.get("traceparent"))
+        response.headers["traceparent"] = trace.to_header()
+        metrics.inc(
+            "fow_http_requests_total",
+            {"service": "api", "status_class": f"{response.status_code // 100}xx"},
+        )
         return response
 
     @app.exception_handler(AuthError)
@@ -154,6 +155,12 @@ def create_app(
     @app.get("/readyz")
     async def readyz() -> dict[str, str]:
         return {"status": "ready"}
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    async def prometheus_metrics() -> PlainTextResponse:
+        return PlainTextResponse(
+            metrics.render_prometheus(), media_type="text/plain; version=0.0.4"
+        )
 
     @app.get("/api/v1/auth/whoami")
     async def whoami(
